@@ -3,8 +3,19 @@ import random
 import math
 import copy
 import time
+import logging
 from datetime import datetime, timedelta
 from typing import List, Dict, Tuple
+
+# Configure verbose logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler('optimization.log'),
+        logging.StreamHandler()
+    ]
+)
 
 class Shift:
     def __init__(self, start_time: str, break_start: str, break_end: str, end_time: str):
@@ -48,10 +59,12 @@ class Shift:
 
 class StaffScheduleSolver:
     def __init__(self, csv_file: str):
+        logging.info(f"Initializing StaffScheduleSolver with CSV file: {csv_file}")
         self.csv_file = csv_file
         self.demand_data = self._load_demand_data()
         self.shifts = self._generate_shifts()
         self.solution = {}  # {day: {shift_id: num_workers}}
+        logging.info(f"Loaded {len(self.demand_data)} days of demand data and {len(self.shifts)} shift templates")
         
     def _load_demand_data(self) -> Dict[str, Dict[str, int]]:
         """Load demand data from CSV file"""
@@ -179,6 +192,8 @@ class StaffScheduleSolver:
     
     def solve_genetic_algorithm(self, population_size: int = 100, generations: int = 500) -> Dict[str, Dict[int, int]]:
         """Solve using genetic algorithm"""
+        logging.info(f"Starting Genetic Algorithm optimization")
+        logging.info(f"Parameters - Population: {population_size}, Generations: {generations}")
         print(f"Solving with Genetic Algorithm...")
         print(f"Population: {population_size}, Generations: {generations}")
         
