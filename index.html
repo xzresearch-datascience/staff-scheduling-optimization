@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Schedule Demand Editor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .day-selector {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .day-btn {
+            padding: 8px 16px;
+            border: 2px solid #007bff;
+            background: white;
+            color: #007bff;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .day-btn.active {
+            background: #007bff;
+            color: white;
+        }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            margin: 20px 0;
+        }
+        
+        .chart-container canvas {
+            position: absolute !important;
+            top: 0;
+            left: 0;
+            z-index: 5;
+        }
+        .info-panel {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 20px;
+        }
+        .click-info {
+            background: #e3f2fd;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+            border-left: 4px solid #2196f3;
+        }
+        .save-btn {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        .save-btn:hover {
+            background: #218838;
+        }
+        .save-btn:nth-of-type(2):hover {
+            background: #138496;
+        }
+        .solver-panel {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 20px;
+            display: none;
+        }
+        .solver-panel.show {
+            display: block;
+        }
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #007bff;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        .coverage-chart {
+            margin-top: 20px;
+            height: 300px;
+            position: relative;
+        }
+        
+        .coverage-chart canvas {
+            position: absolute !important;
+            top: 0;
+            left: 0;
+            z-index: 10;
+        }
+        .input-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+        }
+        .modal-content {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        .modal-input {
+            padding: 10px;
+            font-size: 16px;
+            border: 2px solid #ddd;
+            border-radius: 4px;
+            margin: 10px;
+            width: 100px;
+        }
+        .modal-btn {
+            padding: 8px 16px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .modal-ok {
+            background: #007bff;
+            color: white;
+        }
+        .modal-cancel {
+            background: #6c757d;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Staff Schedule Demand Editor</h1>
+        
+        <div class="controls">
+            <label><strong>Select Day:</strong></label>
+            <div class="day-selector" id="daySelector">
+                <!-- Day buttons will be generated here -->
+            </div>
+        </div>
+        
+        <div class="chart-container" id="demandChartContainer">
+            <canvas id="demandChart"></canvas>
+        </div>
+        
+        <div class="click-info">
+            <p><strong>Instructions:</strong> Click anywhere in a time slot column to set the number of workers directly based on the height of your click</p>
+        </div>
+        
+        <div class="info-panel">
+            <p><strong>Current Day:</strong> <span id="currentDay">Day 1</span></p>
+            <p><strong>Total Workers Today:</strong> <span id="totalWorkers">0</span></p>
+            <p><strong>Data Source:</strong> <span id="dataSource">Generated (7 days from today)</span></p>
+            <button class="save-btn" onclick="saveToOriginalCSV()">Save to Original CSV</button>
+            <button class="save-btn" onclick="loadFromCSV()" style="background: #17a2b8; margin-left: 10px;">Load from CSV</button>
+            <button class="save-btn" onclick="runSolver()" style="background: #28a745; margin-left: 10px;">Optimize Shifts</button>
+            <p><small>Save demand data, then optimize to get shift assignments</small></p>
+        </div>
+        
+        <!-- Solver Panel -->
+        <div class="solver-panel" id="solverPanel">
+            <h3>Shift Optimization</h3>
+            <div>
+                <label><strong>Algorithm:</strong></label>
+                <select id="algorithmSelect" style="margin-left: 10px; padding: 5px;">
+                    <option value="genetic">Genetic Algorithm</option>
+                    <option value="simulated">Simulated Annealing</option>
+                </select>
+            </div>
+            <div style="margin-top: 10px;">
+                <div id="solverProgress">Ready to optimize</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progressFill"></div>
+                </div>
+            </div>
+            <div id="solverResults" style="margin-top: 15px;"></div>
+            <div id="coverageSection" style="display: none;">
+                <h4>Coverage Analysis</h4>
+                <div style="margin: 10px 0;">
+                    <label><strong>Select Day:</strong></label>
+                    <select id="coverageDaySelect" style="margin-left: 10px; padding: 5px;" onchange="updateCoverageChart()">
+                        <!-- Options will be populated dynamically -->
+                    </select>
+                </div>
+                <div class="coverage-chart">
+                    <canvas id="coverageChart"></canvas>
+                </div>
+                <div style="margin-top: 30px;">
+                    <h4>Shift Assignments</h4>
+                    <div class="coverage-chart">
+                        <canvas id="shiftChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        let scheduleData = [];
+        let currentDayIndex = 0;
+        let chart;
+        let coverageChart = null;
+        let shiftChart = null;
+        let solverInterval = null;
+        let globalShiftAssignments = null;
+
+        // Initialize the application
+        function init() {
+            // Try to load existing CSV data first, fallback to generated data
+            loadFromCSV().catch(() => {
+                generateScheduleData();
+                createDayButtons();
+                createChart();
+                updateDisplay();
+            });
+        }
+        
+        // Load CSV file
+        function loadCSV() {
+            const fileInput = document.getElementById('csvFileInput');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('Please select a CSV file first.');
+                return;
+            }
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    parseCSVData(e.target.result);
+                    document.getElementById('dataSource').textContent = `Loaded from: ${file.name}`;
+                    alert('CSV file loaded successfully!');
+                } catch (error) {
+                    alert('Error reading CSV file: ' + error.message);
+                }
+            };
+            reader.readAsText(file);
+        }
+        
+        // Parse CSV data
+        function parseCSVData(csvText) {
+            const lines = csvText.trim().split('\n');
+            const headers = lines[0].split(',');
+            
+            // Find column indices
+            const dateIndex = headers.findIndex(h => h.toLowerCase().includes('date'));
+            const timeIndex = headers.findIndex(h => h.toLowerCase().includes('time') && !h.toLowerCase().includes('datetime'));
+            const demandIndex = headers.findIndex(h => h.toLowerCase().includes('demand'));
+            
+            if (dateIndex === -1 || timeIndex === -1 || demandIndex === -1) {
+                throw new Error('CSV must contain date, time, and demand columns');
+            }
+            
+            // Group data by date
+            const dataByDate = {};
+            
+            for (let i = 1; i < lines.length; i++) {
+                const row = lines[i].split(',');
+                if (row.length < 3) continue;
+                
+                const date = row[dateIndex].trim();
+                const time = row[timeIndex].trim().replace(':00', ''); // Remove seconds
+                const demand = parseInt(row[demandIndex].trim()) || 0;
+                
+                if (!dataByDate[date]) {
+                    dataByDate[date] = [];
+                }
+                
+                dataByDate[date].push({
+                    time: time,
+                    demand: demand,
+                    date: new Date(date).toDateString()
+                });
+            }
+            
+            // Convert to scheduleData format
+            scheduleData = [];
+            const sortedDates = Object.keys(dataByDate).sort();
+            
+            sortedDates.forEach(date => {
+                const dayData = dataByDate[date];
+                // Sort by time
+                dayData.sort((a, b) => {
+                    const timeA = a.time.split(':').map(n => parseInt(n));
+                    const timeB = b.time.split(':').map(n => parseInt(n));
+                    return (timeA[0] * 60 + timeA[1]) - (timeB[0] * 60 + timeB[1]);
+                });
+                scheduleData.push(dayData);
+            });
+            
+            // Recreate day buttons for the new data
+            createDayButtons();
+            currentDayIndex = 0;
+            updateChart();
+            updateDisplay();
+        }
+
+        // Generate 7 days of schedule data with 30-minute intervals
+        function generateScheduleData() {
+            const startDate = new Date();
+            scheduleData = [];
+            
+            for (let day = 0; day < 7; day++) {
+                const dayData = [];
+                const currentDate = new Date(startDate);
+                currentDate.setDate(startDate.getDate() + day);
+                
+                for (let hour = 0; hour < 24; hour++) {
+                    for (let minute = 0; minute < 60; minute += 30) {
+                        const timeSlot = {
+                            time: `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`,
+                            demand: 0,
+                            date: currentDate.toDateString()
+                        };
+                        dayData.push(timeSlot);
+                    }
+                }
+                scheduleData.push(dayData);
+            }
+        }
+
+        // Create day selection buttons
+        function createDayButtons() {
+            const daySelector = document.getElementById('daySelector');
+            daySelector.innerHTML = ''; // Clear existing buttons
+            
+            const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            
+            for (let i = 0; i < scheduleData.length && i < 7; i++) {
+                const btn = document.createElement('button');
+                btn.className = 'day-btn';
+                
+                // Get date for button label
+                const dateStr = scheduleData[i][0]?.date || `Day ${i + 1}`;
+                const dayName = days[i % 7];
+                btn.textContent = `${dayName} (${dateStr.split(' ')[1]} ${dateStr.split(' ')[2]})`;
+                
+                btn.onclick = () => selectDay(i);
+                if (i === 0) btn.classList.add('active');
+                daySelector.appendChild(btn);
+            }
+        }
+
+        // Select a specific day
+        function selectDay(dayIndex) {
+            currentDayIndex = dayIndex;
+            
+            // Update button states
+            document.querySelectorAll('.day-btn').forEach((btn, index) => {
+                btn.classList.toggle('active', index === dayIndex);
+            });
+            
+            updateChart();
+            updateDisplay();
+        }
+
+        // Create the chart
+        function createChart() {
+            // Don't create demand input chart if coverage analysis is active
+            if (globalCoverageData) {
+                return;
+            }
+            
+            const ctx = document.getElementById('demandChart').getContext('2d');
+            
+            // Destroy existing chart if it exists
+            if (chart) {
+                chart.destroy();
+            }
+            
+            // Check if we have data
+            if (!scheduleData || scheduleData.length === 0 || !scheduleData[0]) {
+                console.log('Cannot create chart - no schedule data available');
+                return;
+            }
+            
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: scheduleData[0].map(slot => slot.time),
+                    datasets: [{
+                        label: 'Workers Required',
+                        data: scheduleData[0].map(slot => slot.demand),
+                        borderColor: 'rgba(54, 162, 235, 1)',
+                        backgroundColor: 'rgba(54, 162, 235, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.1,
+                        pointBackgroundColor: 'rgba(54, 162, 235, 1)',
+                        pointBorderColor: 'rgba(54, 162, 235, 1)',
+                        pointRadius: 3,
+                        pointHoverRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        intersect: false,
+                        mode: 'point'
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 20,
+                            ticks: {
+                                stepSize: 1
+                            },
+                            title: {
+                                display: true,
+                                text: 'Number of Workers'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Time'
+                            }
+                        }
+                    },
+                    onHover: (event, elements) => {
+                        event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+                    },
+                    onClick: (event, elements) => {
+                        const canvasPosition = Chart.helpers.getRelativePosition(event, chart);
+                        const dataX = chart.scales.x.getValueForPixel(canvasPosition.x);
+                        const dataY = chart.scales.y.getValueForPixel(canvasPosition.y);
+                        
+                        // Find the closest time slot index
+                        const timeSlotIndex = Math.round(dataX);
+                        
+                        if (timeSlotIndex >= 0 && timeSlotIndex < scheduleData[currentDayIndex].length) {
+                            // Set workers based on Y position (clamp between 0 and 20)
+                            const workers = Math.max(0, Math.min(20, Math.round(dataY)));
+                            setWorkers(timeSlotIndex, workers);
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: true
+                        },
+                        title: {
+                            display: true,
+                            text: 'Daily Staff Demand Schedule'
+                        }
+                    }
+                }
+            });
+        }
+
+        // Update chart data
+        function updateChart() {
+            // Don't update the demand input chart if coverage analysis is active
+            if (globalCoverageData) {
+                return;
+            }
+            
+            if (!chart || !scheduleData || !scheduleData[currentDayIndex]) {
+                console.log('Cannot update chart - missing data or chart not initialized');
+                return;
+            }
+            const currentDayData = scheduleData[currentDayIndex];
+            chart.data.datasets[0].data = currentDayData.map(slot => slot.demand);
+            chart.update();
+        }
+
+        // Update display information
+        function updateDisplay() {
+            if (!scheduleData || !scheduleData[currentDayIndex]) {
+                console.log('Cannot update display - missing schedule data');
+                return;
+            }
+            const currentDayData = scheduleData[currentDayIndex];
+            const totalWorkers = currentDayData.reduce((sum, slot) => sum + slot.demand, 0);
+            
+            document.getElementById('currentDay').textContent = `Day ${currentDayIndex + 1} (${currentDayData[0].date})`;
+            document.getElementById('totalWorkers').textContent = totalWorkers;
+        }
+
+        // Set workers directly
+        function setWorkers(timeSlotIndex, workers) {
+            scheduleData[currentDayIndex][timeSlotIndex].demand = workers;
+            updateChart();
+            updateDisplay();
+        }
+
+        // Generate CSV content
+        function generateCSVContent() {
+            let csvContent = "date,time,datetime,demand\n";
+            
+            scheduleData.forEach((dayData, dayIndex) => {
+                dayData.forEach(slot => {
+                    // Create proper date format from the date string
+                    const dateObj = new Date(slot.date);
+                    const year = dateObj.getFullYear();
+                    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+                    const day = String(dateObj.getDate()).padStart(2, '0');
+                    const dateStr = `${year}-${month}-${day}`;
+                    const fullDateTime = `${dateStr} ${slot.time}:00`;
+                    
+                    csvContent += `${dateStr},${slot.time}:00,${fullDateTime},${slot.demand}\n`;
+                });
+            });
+            
+            return csvContent;
+        }
+        
+        // Save data to original CSV file via server
+        function saveToOriginalCSV() {
+            fetch('http://localhost:5000/save_csv', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    scheduleData: scheduleData
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    alert('Successfully saved changes to staff_schedule.csv!');
+                    document.getElementById('dataSource').textContent = 'Saved to: staff_schedule.csv';
+                } else {
+                    alert('Error saving file: ' + data.error);
+                }
+            })
+            .catch(error => {
+                console.error('Save error:', error);
+                alert('Error connecting to server. Make sure the Python server is running.');
+            });
+        }
+        
+        // Load data from CSV file via server
+        function loadFromCSV() {
+            return fetch('http://localhost:5000/load_csv')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        parseServerCSVData(data.data);
+                        document.getElementById('dataSource').textContent = 'Loaded from: staff_schedule.csv';
+                        return Promise.resolve();
+                    } else {
+                        throw new Error(data.error);
+                    }
+                })
+                .catch(error => {
+                    console.error('Load error:', error);
+                    return Promise.reject(error);
+                });
+        }
+        
+        // Parse CSV data from server
+        function parseServerCSVData(csvData) {
+            // Group data by date
+            const dataByDate = {};
+            
+            csvData.forEach(row => {
+                const date = row.date;
+                const time = row.time.replace(':00', ''); // Remove seconds
+                const demand = parseInt(row.demand) || 0;
+                
+                if (!dataByDate[date]) {
+                    dataByDate[date] = [];
+                }
+                
+                dataByDate[date].push({
+                    time: time,
+                    demand: demand,
+                    date: new Date(date).toDateString()
+                });
+            });
+            
+            // Convert to scheduleData format
+            scheduleData = [];
+            const sortedDates = Object.keys(dataByDate).sort();
+            
+            sortedDates.forEach(date => {
+                const dayData = dataByDate[date];
+                // Sort by time
+                dayData.sort((a, b) => {
+                    const timeA = a.time.split(':').map(n => parseInt(n));
+                    const timeB = b.time.split(':').map(n => parseInt(n));
+                    return (timeA[0] * 60 + timeA[1]) - (timeB[0] * 60 + timeB[1]);
+                });
+                scheduleData.push(dayData);
+            });
+            
+            // Recreate interface
+            createDayButtons();
+            currentDayIndex = 0;
+            createChart(); // Recreate chart with new data
+            updateChart();
+            updateDisplay();
+        }
+        
+        // Copy CSV data to clipboard as fallback
+        function copyToClipboard() {
+            const csvContent = generateCSVContent();
+            
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(csvContent).then(() => {
+                    alert('CSV data copied to clipboard! Paste it into a text file and save as .csv');
+                }).catch(err => {
+                    fallbackCopyTextToClipboard(csvContent);
+                });
+            } else {
+                fallbackCopyTextToClipboard(csvContent);
+            }
+        }
+        
+        // Fallback copy method
+        function fallbackCopyTextToClipboard(text) {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-999999px';
+            textArea.style.top = '-999999px';
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            
+            try {
+                document.execCommand('copy');
+                alert('CSV data copied to clipboard! Paste it into a text file and save as .csv');
+            } catch (err) {
+                alert('Copy failed. Please manually copy the data from the browser console.');
+                console.log('CSV Data:', text);
+            }
+            
+            document.body.removeChild(textArea);
+        }
+        
+
+        // Run solver
+        function runSolver() {
+            const algorithm = document.getElementById('algorithmSelect').value;
+            const solverPanel = document.getElementById('solverPanel');
+            
+            // Show solver panel
+            solverPanel.classList.add('show');
+            
+            // Start solver
+            fetch('http://localhost:5000/run_solver', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    algorithm: algorithm
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // Start polling for progress
+                    pollSolverStatus();
+                } else {
+                    alert('Error starting solver: ' + data.error);
+                }
+            })
+            .catch(error => {
+                console.error('Solver error:', error);
+                alert('Error connecting to solver');
+            });
+        }
+        
+        // Poll solver status
+        function pollSolverStatus() {
+            solverInterval = setInterval(() => {
+                fetch('http://localhost:5000/solver_status')
+                    .then(response => response.json())
+                    .then(status => {
+                        updateSolverProgress(status);
+                        
+                        if (!status.running) {
+                            clearInterval(solverInterval);
+                            if (status.result) {
+                                displaySolverResults(status.result);
+                            } else if (status.error) {
+                                document.getElementById('solverProgress').textContent = 'Error: ' + status.error;
+                            }
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Status polling error:', error);
+                        clearInterval(solverInterval);
+                    });
+            }, 1000);
+        }
+        
+        // Update solver progress
+        function updateSolverProgress(status) {
+            const progressText = document.getElementById('solverProgress');
+            const progressFill = document.getElementById('progressFill');
+            
+            progressText.textContent = status.progress;
+            
+            if (status.running) {
+                // Animate progress bar
+                const progress = Math.min(90, (Date.now() % 10000) / 100);
+                progressFill.style.width = progress + '%';
+            } else {
+                progressFill.style.width = '100%';
+            }
+        }
+        
+        // Store coverage data globally
+        let globalCoverageData = null;
+        
+        // Display solver results
+        function displaySolverResults(result) {
+            console.log('Displaying solver results:', result);
+            
+            const resultsDiv = document.getElementById('solverResults');
+            const coverageSection = document.getElementById('coverageSection');
+            
+            resultsDiv.innerHTML = `
+                <h4>Optimization Results</h4>
+                <p><strong>Understaffing:</strong> ${result.understaffing} time slots</p>
+                <p><strong>Overstaffing:</strong> ${result.overstaffing} time slots</p>
+                <p><strong>Total Penalty:</strong> ${result.total_penalty}</p>
+            `;
+            
+            // Store coverage data and show coverage section
+            globalCoverageData = result.coverage_data;
+            globalShiftAssignments = result.assignments;
+            
+            console.log('Coverage data:', globalCoverageData);
+            console.log('Shift assignments:', globalShiftAssignments);
+            
+            coverageSection.style.display = 'block';
+            
+            // Populate day selector
+            populateCoverageDaySelector();
+            
+            // Create initial coverage chart
+            updateCoverageChart();
+        }
+        
+        // Populate coverage day selector
+        function populateCoverageDaySelector() {
+            const select = document.getElementById('coverageDaySelect');
+            select.innerHTML = '';
+            
+            console.log('Populating day selector with coverage data:', globalCoverageData);
+            
+            if (globalCoverageData) {
+                const sortedDays = Object.keys(globalCoverageData).sort();
+                console.log('Available days:', sortedDays);
+                
+                sortedDays.forEach((day, index) => {
+                    const option = document.createElement('option');
+                    option.value = day;
+                    option.textContent = `Day ${index + 1} (${day})`;
+                    select.appendChild(option);
+                });
+                
+                // Auto-select first day if available
+                if (sortedDays.length > 0) {
+                    select.value = sortedDays[0];
+                    console.log('Auto-selected first day:', sortedDays[0]);
+                }
+            } else {
+                console.log('No coverage data available for day selector');
+            }
+        }
+        
+        // Update coverage chart based on selected day
+        function updateCoverageChart() {
+            const selectedDay = document.getElementById('coverageDaySelect').value;
+            console.log('updateCoverageChart called with day:', selectedDay);
+            console.log('globalCoverageData exists:', !!globalCoverageData);
+            console.log('globalShiftAssignments exists:', !!globalShiftAssignments);
+            
+            if (selectedDay && globalCoverageData) {
+                createCoverageChart(selectedDay);
+                createShiftChart(selectedDay);
+            } else {
+                console.log('Cannot update charts - missing data or selected day');
+            }
+        }
+        
+        // Create coverage comparison chart for specific day
+        function createCoverageChart(selectedDay) {
+            console.log('Creating coverage chart for day:', selectedDay);
+            const ctx = document.getElementById('coverageChart').getContext('2d');
+            
+            if (coverageChart) {
+                coverageChart.destroy();
+            }
+            
+            // Hide the demand input chart container to prevent overlap
+            const demandChartContainer = document.getElementById('demandChartContainer');
+            if (demandChartContainer) {
+                demandChartContainer.style.display = 'none';
+            }
+            
+            // Clear the canvas completely and reset its size
+            const demandCanvas = document.getElementById('demandChart');
+            const demandCtx = demandCanvas.getContext('2d');
+            demandCtx.clearRect(0, 0, demandCanvas.width, demandCanvas.height);
+            
+            // Reset canvas dimensions to force complete redraw
+            const tempWidth = demandCanvas.width;
+            const tempHeight = demandCanvas.height;
+            demandCanvas.width = 0;
+            demandCanvas.height = 0;
+            demandCanvas.width = tempWidth;
+            demandCanvas.height = tempHeight;
+            
+            if (chart) {
+                chart.destroy();
+                chart = null;
+            }
+            
+            if (!globalCoverageData || !selectedDay) {
+                console.log('No coverage data or selected day');
+                return;
+            }
+            
+            const dayData = globalCoverageData[selectedDay];
+            if (!dayData) {
+                console.log('No data for selected day:', selectedDay);
+                return;
+            }
+            
+            console.log('Day data:', dayData);
+            
+            // Get all time slots and sort them properly
+            const timeSlots = Object.keys(dayData.demand).sort((a, b) => {
+                // Handle different time formats safely
+                const parseTime = (timeStr) => {
+                    const str = String(timeStr);
+                    if (str.includes(':')) {
+                        const parts = str.split(':');
+                        return parseInt(parts[0]) * 60 + parseInt(parts[1] || 0);
+                    } else {
+                        return parseInt(str) * 60; // Assume it's hours
+                    }
+                };
+                return parseTime(a) - parseTime(b);
+            });
+            
+            // Format time labels to match CSV format (HH:MM)
+            const formattedTimeSlots = timeSlots.map(slot => {
+                // Ensure slot is a string and handle different formats
+                const slotStr = String(slot);
+                if (slotStr.includes(':')) {
+                    const parts = slotStr.split(':');
+                    return `${String(parts[0]).padStart(2, '0')}:${String(parts[1]).padStart(2, '0')}`;
+                } else {
+                    // If it's just a number, treat as hour
+                    return `${String(slotStr).padStart(2, '0')}:00`;
+                }
+            });
+            
+            const demandValues = timeSlots.map(slot => dayData.demand[slot] || 0);
+            const coverageValues = timeSlots.map(slot => dayData.coverage[slot] || 0);
+            
+            // Clear any existing content first
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            
+            coverageChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: formattedTimeSlots,
+                    datasets: [{
+                        label: 'Original Demand',
+                        data: demandValues,
+                        borderColor: 'rgba(255, 99, 132, 1)',
+                        backgroundColor: 'transparent',
+                        borderWidth: 3,
+                        fill: false,
+                        tension: 0.1,
+                        pointRadius: 2,
+                        pointHoverRadius: 4
+                    }, {
+                        label: 'Shift Coverage',
+                        data: coverageValues,
+                        borderColor: 'rgba(54, 162, 235, 1)',
+                        backgroundColor: 'transparent',
+                        borderWidth: 3,
+                        fill: false,
+                        tension: 0.1,
+                        pointRadius: 2,
+                        pointHoverRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    interaction: {
+                        intersect: false,
+                        mode: 'index'
+                    },
+                    elements: {
+                        point: {
+                            radius: 2,
+                            hoverRadius: 4
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Number of Workers',
+                                font: {
+                                    size: 14,
+                                    weight: 'bold'
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)',
+                                drawBorder: true
+                            },
+                            ticks: {
+                                maxTicksLimit: 12
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Time Slots',
+                                font: {
+                                    size: 14,
+                                    weight: 'bold'
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)',
+                                drawBorder: true
+                            },
+                            ticks: {
+                                maxTicksLimit: 20
+                            }
+                        }
+                    },
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: `Demand vs Coverage Analysis - ${selectedDay}`,
+                            font: {
+                                size: 16,
+                                weight: 'bold'
+                            }
+                        },
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                font: {
+                                    size: 12
+                                },
+                                usePointStyle: true
+                            }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            callbacks: {
+                                title: function(context) {
+                                    return 'Time: ' + context[0].label;
+                                },
+                                label: function(context) {
+                                    const label = context.dataset.label;
+                                    const value = context.parsed.y;
+                                    return label + ': ' + value + ' workers';
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Create shift assignment chart
+        function createShiftChart(selectedDay) {
+            console.log('Creating shift chart for day:', selectedDay);
+            const ctx = document.getElementById('shiftChart').getContext('2d');
+            
+            if (shiftChart) {
+                shiftChart.destroy();
+            }
+            
+            if (!globalShiftAssignments || !selectedDay) {
+                console.log('No shift assignments or selected day');
+                return;
+            }
+            
+            const dayAssignments = globalShiftAssignments[selectedDay];
+            if (!dayAssignments) {
+                console.log('No assignments for selected day:', selectedDay);
+                return;
+            }
+            
+            console.log('Day assignments:', dayAssignments);
+            
+            // Get shifts with workers assigned
+            const activeShifts = [];
+            
+            Object.entries(dayAssignments).forEach(([shiftId, workers]) => {
+                if (workers > 0) {
+                    const shiftIndex = parseInt(shiftId);
+                    // Calculate shift times (assuming shifts start every hour from 00:00)
+                    const startHour = shiftIndex;
+                    const endHour = startHour + 9;
+                    const breakStartHour = startHour + 4;
+                    
+                    const shiftLabel = `${startHour.toString().padStart(2, '0')}:00 - ${endHour.toString().padStart(2, '0')}:00`;
+                    const breakLabel = `(Break: ${breakStartHour.toString().padStart(2, '0')}:00-${(breakStartHour+1).toString().padStart(2, '0')}:00)`;
+                    
+                    activeShifts.push({
+                        id: shiftIndex,
+                        start: startHour,
+                        end: endHour,
+                        workers: workers,
+                        label: `${shiftLabel} ${breakLabel}`
+                    });
+                }
+            });
+            
+            if (activeShifts.length === 0) {
+                // Show message if no shifts assigned
+                ctx.font = '16px Arial';
+                ctx.fillStyle = '#666';
+                ctx.textAlign = 'center';
+                ctx.fillText('No shifts assigned for this day', ctx.canvas.width / 2, ctx.canvas.height / 2);
+                return;
+            }
+            
+            // Create true Gantt chart showing shift timelines
+            const shiftLabels = activeShifts.map(shift => `Shift ${shift.id + 1} (${shift.workers} workers)`);
+            
+            const colors = [
+                'rgba(255, 99, 132, 0.8)',
+                'rgba(54, 162, 235, 0.8)',
+                'rgba(255, 205, 86, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(153, 102, 255, 0.8)',
+                'rgba(255, 159, 64, 0.8)'
+            ];
+
+            // Create empty datasets for Gantt chart - we'll draw custom bars
+            const datasets = [{
+                label: 'Shifts',
+                data: [], // Empty data to prevent default bars
+                backgroundColor: 'transparent',
+                borderColor: 'transparent'
+            }];
+
+            shiftChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: shiftLabels,
+                    datasets: datasets
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        intersect: false
+                    },
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            min: 0,
+                            max: 24,
+                            position: 'bottom',
+                            title: {
+                                display: true,
+                                text: 'Time (24-hour format)',
+                                font: {
+                                    size: 14,
+                                    weight: 'bold'
+                                }
+                            },
+                            ticks: {
+                                stepSize: 2,
+                                callback: function(value) {
+                                    return value.toString().padStart(2, '0') + ':00';
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)',
+                                drawOnChartArea: true
+                            }
+                        },
+                        y: {
+                            type: 'category',
+                            labels: shiftLabels,
+                            title: {
+                                display: true,
+                                text: 'Shifts',
+                                font: {
+                                    size: 14,
+                                    weight: 'bold'
+                                }
+                            },
+                            grid: {
+                                display: false
+                            }
+                        }
+                    },
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: `Shift Timeline (Gantt Chart) - ${selectedDay}`,
+                            font: {
+                                size: 16,
+                                weight: 'bold'
+                            }
+                        },
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            filter: function() {
+                                return false; // Disable default tooltips since we have no data
+                            }
+                        }
+                    },
+                    // Custom plugin to draw bars from start to end time
+                    onHover: function(event, elements) {
+                        event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+                    }
+                }
+            });
+
+            // Custom drawing to create Gantt bars from start to end time
+            // Unregister any existing plugin first
+            Chart.unregister('ganttBars');
+            
+            Chart.register({
+                id: 'ganttBars',
+                afterDatasetsDraw: function(chart) {
+                    // Only draw on the shift chart canvas, not coverage chart
+                    if (chart.canvas.id !== 'shiftChart') {
+                        return;
+                    }
+                    
+                    const ctx = chart.ctx;
+                    const chartArea = chart.chartArea;
+                    const yScale = chart.scales.y;
+                    const xScale = chart.scales.x;
+                    
+                    activeShifts.forEach((shift, index) => {
+                        // Calculate positions
+                        const yPos = yScale.getPixelForValue(index);
+                        const startX = xScale.getPixelForValue(shift.start);
+                        const endX = xScale.getPixelForValue(shift.end);
+                        
+                        // Only draw if within chart area
+                        if (startX >= chartArea.left && endX <= chartArea.right && 
+                            yPos >= chartArea.top && yPos <= chartArea.bottom) {
+                            
+                            // Draw the Gantt bar
+                            ctx.save();
+                            ctx.fillStyle = colors[index % colors.length];
+                            ctx.strokeStyle = colors[index % colors.length].replace('0.8', '1');
+                            ctx.lineWidth = 2;
+                            
+                            const barHeight = 25;
+                            const barY = yPos - barHeight / 2;
+                            
+                            ctx.fillRect(startX, barY, endX - startX, barHeight);
+                            ctx.strokeRect(startX, barY, endX - startX, barHeight);
+                            ctx.restore();
+                        }
+                    });
+                },
+                
+                // Add custom tooltip handling
+                beforeEvent: function(chart, args) {
+                    // Only handle events on the shift chart canvas
+                    if (chart.canvas.id !== 'shiftChart') {
+                        return;
+                    }
+                    
+                    const event = args.event;
+                    if (event.type === 'mousemove' || event.type === 'click') {
+                        const rect = chart.canvas.getBoundingClientRect();
+                        const x = event.clientX - rect.left;
+                        const y = event.clientY - rect.top;
+                        
+                        const yScale = chart.scales.y;
+                        const xScale = chart.scales.x;
+                        
+                        // Check if mouse is over any shift bar
+                        let hoveredShift = null;
+                        activeShifts.forEach((shift, index) => {
+                            const yPos = yScale.getPixelForValue(index);
+                            const startX = xScale.getPixelForValue(shift.start);
+                            const endX = xScale.getPixelForValue(shift.end);
+                            const barHeight = 25;
+                            
+                            if (x >= startX && x <= endX && 
+                                y >= yPos - barHeight/2 && y <= yPos + barHeight/2) {
+                                hoveredShift = shift;
+                            }
+                        });
+                        
+                        // Update cursor and show custom tooltip
+                        if (hoveredShift) {
+                            chart.canvas.style.cursor = 'pointer';
+                            
+                            // Create or update custom tooltip
+                            let tooltip = document.getElementById('custom-gantt-tooltip');
+                            if (!tooltip) {
+                                tooltip = document.createElement('div');
+                                tooltip.id = 'custom-gantt-tooltip';
+                                tooltip.style.position = 'absolute';
+                                tooltip.style.background = 'rgba(0,0,0,0.8)';
+                                tooltip.style.color = 'white';
+                                tooltip.style.padding = '8px';
+                                tooltip.style.borderRadius = '4px';
+                                tooltip.style.fontSize = '12px';
+                                tooltip.style.pointerEvents = 'none';
+                                tooltip.style.zIndex = '1000';
+                                document.body.appendChild(tooltip);
+                            }
+                            
+                            const breakStart = hoveredShift.start + 4;
+                            tooltip.innerHTML = `
+                                <strong>Shift ${hoveredShift.id + 1}</strong><br>
+                                Time: ${hoveredShift.start.toString().padStart(2, '0')}:00 - ${hoveredShift.end.toString().padStart(2, '0')}:00<br>
+                                Duration: ${hoveredShift.end - hoveredShift.start} hours<br>
+                                Workers Assigned: ${hoveredShift.workers}<br>
+                                Working Hours: 8 hours (with 1-hour break)<br>
+                                Break Time: ${breakStart.toString().padStart(2, '0')}:00 - ${(breakStart+1).toString().padStart(2, '0')}:00
+                            `;
+                            tooltip.style.left = (event.clientX + 10) + 'px';
+                            tooltip.style.top = (event.clientY - 10) + 'px';
+                            tooltip.style.display = 'block';
+                        } else {
+                            chart.canvas.style.cursor = 'default';
+                            const tooltip = document.getElementById('custom-gantt-tooltip');
+                            if (tooltip) {
+                                tooltip.style.display = 'none';
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Disable right-click context menu
+        document.getElementById('demandChart').addEventListener('contextmenu', function(event) {
+            event.preventDefault();
+        });
+
+        // Initialize when page loads
+        window.onload = init;
+        
+        // Clean up intervals on page unload
+        window.addEventListener('beforeunload', function() {
+            if (solverInterval) {
+                clearInterval(solverInterval);
+            }
+        });
+    </script>
+</body>
+</html>
